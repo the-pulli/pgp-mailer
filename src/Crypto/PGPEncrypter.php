@@ -8,6 +8,7 @@ use Crypt_GPG_Exception;
 use Crypt_GPG_FileException;
 use Crypt_GPG_KeyNotFoundException;
 use PEAR_Exception;
+use Pulli\Mime\Exception\BccNotSupportedException;
 use Pulli\Mime\Helper\PGPSigningPreparer;
 use Pulli\Mime\Part\Multipart\PGPEncryptedPart;
 use Pulli\Mime\Part\Multipart\PGPSignedPart;
@@ -16,6 +17,7 @@ use Pulli\Mime\Part\PGPEncryptedMessagePart;
 use Pulli\Mime\Part\PGPKeyPart;
 use Pulli\Mime\Part\PGPSignaturePart;
 use Symfony\Component\Mime\Header\Headers;
+use Symfony\Component\Mime\Header\MailboxListHeader;
 use Symfony\Component\Mime\Message;
 use Symfony\Component\Mime\Part\Multipart\MixedPart;
 
@@ -61,6 +63,7 @@ class PGPEncrypter
     /**
      * @throws Crypt_GPG_Exception
      * @throws Crypt_GPG_KeyNotFoundException
+     * @throws BccNotSupportedException
      */
     public function encrypt(Message $message, bool $attachKey = false): Message
     {
@@ -71,6 +74,7 @@ class PGPEncrypter
      * @throws Crypt_GPG_Exception
      * @throws Crypt_GPG_KeyNotFoundException
      * @throws Crypt_GPG_BadPassphraseException
+     * @throws BccNotSupportedException
      */
     public function encryptAndSign(Message $message, ?string $passphrase = null, bool $attachKey = false): Message
     {
@@ -81,14 +85,21 @@ class PGPEncrypter
      * @throws Crypt_GPG_Exception
      * @throws Crypt_GPG_KeyNotFoundException
      * @throws Crypt_GPG_BadPassphraseException
+     * @throws BccNotSupportedException
      */
     private function encryptWithOrWithoutSigning(Message $message, bool $sign = false, ?string $passphrase = null, bool $attachKey = false): Message
     {
         $this->headers = $message->getHeaders();
         $body = $message->getBody();
 
+        if ($this->getAddresses('bcc') !== []) {
+            throw BccNotSupportedException::forEncryptedMessage();
+        }
+
+        $this->clearKeys();
+
         foreach ($this->getRecipients() as $recipient) {
-            $this->gpg->addEncryptKey($recipient);
+            $this->gpg->addEncryptKey($this->exactAddress($recipient));
         }
 
         if ($attachKey) {
@@ -120,6 +131,8 @@ class PGPEncrypter
         $this->headers = $message->getHeaders();
         $body = $message->getBody()->toString();
         $messagePart = $message->getBody();
+
+        $this->clearKeys();
 
         if ($attachKey) {
             $mixed = $this->attachPublicKey($message);
@@ -154,12 +167,33 @@ class PGPEncrypter
         return new MixedPart($message->getBody(), $key);
     }
 
+    /**
+     * Crypt_GPG keeps the keys of earlier operations. Without this, a reused encrypter would encrypt
+     * every message to the recipients of all earlier ones too, and sign with every earlier signing key.
+     */
+    private function clearKeys(): void
+    {
+        $this->gpg->clearEncryptKeys();
+        $this->gpg->clearSignKeys();
+    }
+
+    /**
+     * The exact-match form of an address for the key lookup. For gpg, a bare address is a substring
+     * pattern: bob@example.com would also find the key of notbob@example.com, and the first match is used.
+     */
+    private function exactAddress(string $address): string
+    {
+        return '<' . $address . '>';
+    }
+
+    /**
+     * To and Cc. An encrypted message with Bcc is refused, see BccNotSupportedException.
+     */
     private function getRecipients(): array
     {
         $recipients = [
             $this->getAddresses('to'),
             $this->getAddresses('cc'),
-            $this->getAddresses('bcc')
         ];
 
         return array_merge(...$recipients);
@@ -174,7 +208,7 @@ class PGPEncrypter
     {
         $addresses = [];
         $addressType = $this->headers->get($type);
-        if ($addressType) {
+        if ($addressType instanceof MailboxListHeader) {
             foreach ($addressType->getAddresses() as $address) {
                 $addresses[] = $address->getAddress();
             }
@@ -185,6 +219,6 @@ class PGPEncrypter
 
     private function determineSigningKey(): string
     {
-        return $this->signingKey ?? $this->getFrom();
+        return $this->signingKey ?? $this->exactAddress($this->getFrom());
     }
 }

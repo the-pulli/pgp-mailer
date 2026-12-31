@@ -16,6 +16,12 @@ Supports:
 - encrypt and sign a message
 - only sign a message
 
+## Keys and recipients
+
+- Recipient keys (To and Cc) and, unless `signingKey()` is set, the signing key (From) are looked up in the keyring by the exact address (`<bob@example.com>`). A key whose address merely contains the recipient's (`notbob@example.com`) is not used.
+- An encrypted message must not have Bcc recipients: `encrypt()` and `encryptAndSign()` throw a `Pulli\Mime\Exception\BccNotSupportedException`, because every recipient can read the key IDs a message is encrypted to. Send the Bcc recipients their own copy. A message that is only signed may have Bcc.
+- A `PGPEncrypter` can be reused for many messages. Each call starts with an empty key list, so a message is encrypted to its own recipients only and signed with its own key only.
+
 ## Caveats
 
 The only signing part isn't working on all of my test clients (probably due to some formatting of the line endings).

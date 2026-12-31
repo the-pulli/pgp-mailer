@@ -2,6 +2,7 @@
 
 namespace Pulli\Mime\Helper;
 
+use Symfony\Component\Mime\Part\AbstractMultipartPart;
 use Symfony\Component\Mime\Part\AbstractPart;
 
 /*
@@ -14,7 +15,7 @@ trait PGPSigningPreparer
      * @param string $text
      * @return string
      */
-    protected function normalize(string $text): string
+    protected function normalizeLineEnding(string $text): string
     {
         return str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $text));
     }
@@ -29,7 +30,7 @@ trait PGPSigningPreparer
         // Only text part
         if ($part->getMediaType() === 'text') {
             $msg = $this->getMessage($part, $msg);
-        } elseif ($part->getMediaType() === 'multipart') {
+        } elseif ($part instanceof AbstractMultipartPart) {
             // Find the text part inside the multipart
             $msg = $this->findTextPart($part->getParts(), $msg);
         }
@@ -59,10 +60,10 @@ trait PGPSigningPreparer
     protected function getMessage(AbstractPart $part, string $msg): string
     {
         $textPart = $part->toString();
-        $normalizedText = $this->normalize($textPart);
+        $normalizedText = $this->normalizeLineEnding($textPart);
 
         // If text part has no extra line endings, add them
-        if (str_contains("\r\n--", $textPart)) {
+        if (str_contains($msg, "$textPart\r\n--")) {
             return str_replace("$textPart\r\n--", "$normalizedText\r\n\r\n--", $msg);
         }
 

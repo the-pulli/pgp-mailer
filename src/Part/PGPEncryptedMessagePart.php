@@ -18,7 +18,7 @@ class PGPEncryptedMessagePart extends AbstractPart
     {
         parent::__construct();
 
-        $this->body = $this->normalize($body);
+        $this->body = $this->normalizeLineEnding($body);
         $this->getHeaders()->addParameterizedHeader('Content-Disposition', 'inline', [
             'filename' => 'msg.asc',
         ]);
